@@ -8,6 +8,7 @@
 
 import type { AIProvider } from '../types';
 import { routeFlowCall, isRouterConfigured } from './AIRouter';
+import { useStore } from '../store/useStore';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Model resolution
@@ -239,12 +240,15 @@ async function _callPowerAutomate(
   const parts: string[] = [];
   if (systemPrompt) parts.push(systemPrompt);
   for (const m of messages.filter(msg => msg.role !== 'system')) parts.push(m.content);
-  // Stateless gateway call (fresh sessionId each time) → router task "chat", target "agent".
+  // Stateless call (fresh sessionId each time) → router task "chat".
+  // Standard (default): the strong agent. Expert: the gateway agent.
+  const expert = useStore.getState().aiConfig.aiMode === 'expert';
   const routed = routeFlowCall('chat', {
     sessionId: crypto.randomUUID(),
     prompt: parts.join('\n\n'),
     responseFormat: 'text',
-  }, 'agent');
+    ...(expert ? {} : { tier: 'strong', useTools: false }),
+  }, expert ? 'agent' : 'flow');
   if (!routed.url) throw new Error('OXY Connection Flow URL is required for Copilot provider. Set it in Settings.');
   const res = await fetch(routed.url, {
     method: 'POST',

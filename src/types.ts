@@ -257,6 +257,12 @@ export interface AIConfig {
   apiKey: string;
   modelId: string;
   aiRouterUrl?: string;
+  /**
+   * Which agent the OXY Connection Flow runs for AI chat. 'standard' (default):
+   * the strong agent, which can see attachments. 'expert': the gateway agent on
+   * the latest frontier models; uses more quota, text only.
+   */
+  aiMode?: 'standard' | 'expert';
 }
 
 // ─────────────────────────────────────────────

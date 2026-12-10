@@ -328,6 +328,28 @@ export default function SettingsScreen() {
             />
             <p className="mt-1 text-xs text-slate-400 italic">One URL for all OXY flows.</p>
           </div>
+          <div>
+            <label className="text-xs font-semibold text-slate-500 mb-1 block">AI mode</label>
+            <div className="inline-flex rounded border border-slate-200 p-0.5 bg-slate-50">
+              {(['standard', 'expert'] as const).map(mode => (
+                <button
+                  key={mode}
+                  type="button"
+                  onClick={() => updateAIConfig({ aiMode: mode })}
+                  className={`px-4 py-1.5 rounded text-sm font-semibold transition ${
+                    (aiConfig.aiMode ?? 'standard') === mode ? 'bg-white shadow-sm text-slate-900' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  {mode === 'standard' ? 'Standard' : 'Expert'}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1 text-xs text-slate-400">
+              {(aiConfig.aiMode ?? 'standard') === 'standard'
+                ? 'Standard is the default and can see attachments.'
+                : 'Expert runs on the latest frontier models and uses more quota. Text only.'}
+            </p>
+          </div>
           <div className="flex justify-end">
             <button
               onClick={() => updateAIConfig({ aiRouterUrl: localRouterUrl.trim() })}
