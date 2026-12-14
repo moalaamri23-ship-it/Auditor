@@ -3,6 +3,7 @@ import bundled from '../data/failure-catalog.json';
 import type { FailureCatalog, FailureCatalogEntry } from '../types';
 import { STORAGE_KEYS } from '../constants';
 import { loadFailureCatalog as loadIntoDB } from './DuckDBService';
+import { getPref, setPref } from './storage/Persistence';
 
 interface BundledShape {
   version: number;
@@ -23,9 +24,8 @@ function getBundled(): FailureCatalog {
 
 function getUserCatalog(): FailureCatalog | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEYS.FAILURE_CATALOG_USER);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as FailureCatalog;
+    const parsed = getPref<FailureCatalog>(STORAGE_KEYS.FAILURE_CATALOG_USER);
+    if (!parsed) return null;
     if (!Array.isArray(parsed?.rows) || parsed.rows.length === 0) return null;
     return { ...parsed, source: 'user' };
   } catch {
@@ -89,13 +89,13 @@ export async function parseCatalogXlsx(file: File): Promise<FailureCatalog> {
 /** Persist a user-uploaded catalog and load it into the Database. */
 export async function setUserCatalog(catalog: FailureCatalog): Promise<void> {
   const stored: FailureCatalog = { ...catalog, source: 'user' };
-  localStorage.setItem(STORAGE_KEYS.FAILURE_CATALOG_USER, JSON.stringify(stored));
+  await setPref(STORAGE_KEYS.FAILURE_CATALOG_USER, stored);
   await loadIntoDB(stored.rows);
 }
 
 /** Reset to bundled default. */
 export async function resetToBundled(): Promise<FailureCatalog> {
-  localStorage.removeItem(STORAGE_KEYS.FAILURE_CATALOG_USER);
+  await setPref(STORAGE_KEYS.FAILURE_CATALOG_USER, null);
   const cat = getBundled();
   await loadIntoDB(cat.rows);
   return cat;

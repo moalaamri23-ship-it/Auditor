@@ -22,7 +22,7 @@ Accepts a single denormalized SAP PM export (Excel/CSV) and produces an engineer
 |---|---|
 | Framework | React 19 + TypeScript 5 + Vite 6 |
 | Styling | Tailwind CSS via CDN (in index.html) — no PostCSS/npm package |
-| State | Zustand 5 + localStorage (key: `sap-auditor-v2`) |
+| State | Zustand 5 in memory, persisted to IndexedDB (`sap-auditor-store`) by `services/storage/Persistence.ts` |
 | SQL engine | DuckDB WASM (in-browser, loaded via `getJsDelivrBundles()` from CDN) |
 | File parsing | PapaParse (CSV) + XLSX (Excel) |
 | Charts | Recharts |
@@ -111,7 +111,12 @@ src/
 │   │                             #   ai_flags table management
 │   ├── AIService.ts              # Provider-agnostic AI calls, fetchModels(), TieredModels
 │   ├── AIRouter.ts               # routeFlowCall(task, body, target?) → OXY Connection Flow URL
-│   ├── IndexedDBService.ts       # IndexedDB persistence layer for large run data
+│   ├── IndexedDBService.ts       # Raw uploaded rows per run (DB `sap-auditor-data`, not backed up)
+│   ├── storage/
+│   │   ├── AppDB.ts              # IndexedDB `sap-auditor-store`: `records` (journal) + `local`
+│   │   ├── Journal.ts            # Backup journal: real-change detection, tombstones, restore merge
+│   │   ├── Persistence.ts        # Startup load + localStorage migration, store→records sync, prefs
+│   │   └── BackupBridge.ts       # postMessage side of the Reliability Shell backup
 │   └── FailureCatalogService.ts  # Loads bundled/user failure catalog into DuckDB
 ├── analysis/
 │   ├── AnalysisEngine.ts         # Orchestrates pipeline: createAnalysisScopeView →
@@ -159,6 +164,34 @@ src/
                                   #   "OXY Connection Flow" card (aiRouterUrl, the only flow URL);
                                   #   AI provider card is dev-only (hidden in production)
 ```
+
+### Persistence & Reliability Shell Backup
+
+Contract: `~/Downloads/Projects/Reliability Shell/docs/backup-protocol.md` (v1). Do not change it here; changes go through a Shell session.
+
+**Startup is async.** `src/index.tsx` renders a loading line, awaits `initPersistence()`, then renders `<App/>`, registers the Shell settings listener and starts `BackupBridge`. Zustand has no `persist` middleware: `Persistence.ts` hydrates the store with `useStore.setState` and subscribes to it, diffing projects/runs/templates by object reference and writing only changed items to the journal.
+
+**IndexedDB `sap-auditor-store`** (v1):
+- `records` (key `[store, recordId]`): `{store, recordId, updatedAt, deviceId, deleted, schema, data, pending, hash, size}`. Written only when the stable JSON hash of `data` changes. Deletes are tombstones (`deleted:true, data:null`), kept forever.
+- `local` (key `key`): device-only, never backed up: `deviceId`, `secrets` {apiKey, aiRouterUrl}, `ui` {activeProjectId, activeRunId}, `model-cache`, `migratedFromLocalStorage`.
+
+| Store / recordId | Content | Schema |
+|---|---|---|
+| `projects/<id>` | `AuditProject` | 1 |
+| `runs/<id>` | `AuditRun` without `hasDataInDB` (transient) | 1 |
+| `email-templates/<id>` | `EmailTemplate` | 1 |
+| `settings/ai` | `aiConfig` without `apiKey` / `aiRouterUrl` | 1 |
+| `settings/active-email-template` | `{ id }` | 1 |
+| `settings/model-favorites.<provider>`, `settings/model-list.<provider>` | `string[]` | 1 |
+| `catalog/active` | user-uploaded `FailureCatalog` (tombstone after "reset to bundled") | 1 |
+
+Raw uploaded rows stay in DB `sap-auditor-data` (`IndexedDBService.ts`) and are **not** backed up (large, re-uploadable). `reportingEmails` is in-memory only (was never persisted).
+
+Small values components read synchronously go through `getPref(key)` / `setPref(key, value|null)` (keys are the old localStorage names). Never call `localStorage` directly for app data.
+
+**Migration:** on first load with IndexedDB, old keys (`sap-auditor-v2`, `auditor_failure_catalog_active`, `auditor_fav_*`, `auditor_user_models_*`, `auditor_models_cache`) are written to IndexedDB, read back and compared, then removed. If IndexedDB fails, the app keeps running on those localStorage keys (old zustand format) and sets `sap-auditor-idb-fallback`; the next load with IndexedDB re-migrates from localStorage (the localStorage copy wins, missing objects get tombstones).
+
+**BackupBridge** (only when framed and in IndexedDB mode): accepts messages only from `window.parent` with origin `https://relshell.moalaamri23.workers.dev` or `http://localhost|127.0.0.1:*`. Sends `backupHello` on load; on `backupState` `ok`/`locked` sends every pending record (≤200 records / ~20 MB per `backupPut`); after each real change sends just the changed records. Records over 50 MB are skipped with a one-time alert. `backupAck` resolves ids through the batch map (`stored` clears `pending` only if `updatedAt` is unchanged; `rejected` is not resent unchanged). `backupRestore` merges via `Journal.applyRestore` (never overwrites a same-or-newer local record; rejects unknown stores, newer schemas, bad shapes) and patches the in-memory store, then replies `backupRestoreAck`. No timers, no polling.
 
 ### Project & Run Lifecycle
 
@@ -264,7 +297,7 @@ Computed purely from `run.aiFlags` and `run.ruleChecks.flaggedWOs` — no DB que
 
 ### Chart Cache (Post-Refresh Display)
 
-`AuditRun.chartCache: ChartCache | null` (persisted to localStorage) stores precomputed chart data after each analysis run:
+`AuditRun.chartCache: ChartCache | null` (persisted with the run record in IndexedDB) stores precomputed chart data after each analysis run:
 
 ```typescript
 interface ChartCache {
@@ -281,10 +314,10 @@ When `run.hasDataInDB` is false (cold reload), `AuditDashboard` restores charts 
 ### AI Settings (ModelSelector)
 
 `ModelSelector.tsx` implements the full skill spec:
-- **Live model fetching** — calls provider APIs on key entry, 24h TTL cache in localStorage
+- **Live model fetching** — calls provider APIs on key entry, 24h TTL cache, local-only in IndexedDB (`local/model-cache`, never backed up)
 - **Tiers** — Pro (purple) / Balanced (brand) / Efficient (green), auto-classified by model ID keywords
-- **Favorites** — up to 4 per provider, amber tier, persisted as `auditor_fav_${provider}`
-- **My Models** — persistent list for OpenRouter (`allowCustomList={true}`), violet tier, persisted as `auditor_user_models_${provider}`
+- **Favorites** — up to 4 per provider, amber tier, persisted via `getPref/setPref('auditor_fav_${provider}')` → record `settings/model-favorites.<provider>`
+- **My Models** — persistent list for OpenRouter (`allowCustomList={true}`), violet tier, persisted via `getPref/setPref('auditor_user_models_${provider}')` → record `settings/model-list.<provider>`
 - **Fallback** — static list shown when live fetch hasn't run or fails
 
 ### Column Mapping

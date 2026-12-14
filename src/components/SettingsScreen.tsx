@@ -8,6 +8,7 @@ import {
   parseCatalogXlsx, setUserCatalog, resetToBundled, getActiveCatalog,
 } from '../services/FailureCatalogService';
 import { AI_PROVIDERS } from '../constants';
+import { getPref, setPref } from '../services/storage/Persistence';
 import type { FailureCatalog } from '../types';
 
 type ProviderKey = keyof typeof AI_PROVIDERS;
@@ -49,7 +50,7 @@ export default function SettingsScreen() {
   const [testMessage, setTestMessage] = useState('');
 
   const [liveModels,     setLiveModels]     = useState<Record<string, TieredModels>>(() => {
-    try { return JSON.parse(localStorage.getItem(MODEL_CACHE_KEY) || '{}'); } catch { return {}; }
+    return getPref<Record<string, TieredModels>>(MODEL_CACHE_KEY) ?? {};
   });
   const [modelsFetching, setModelsFetching] = useState(false);
 
@@ -72,7 +73,7 @@ export default function SettingsScreen() {
       .then(tiered => {
         setLiveModels(prev => {
           const next = { ...prev, [localProvider]: tiered };
-          localStorage.setItem(MODEL_CACHE_KEY, JSON.stringify(next));
+          void setPref(MODEL_CACHE_KEY, next);
           return next;
         });
       })
@@ -261,7 +262,7 @@ export default function SettingsScreen() {
               placeholder={`Enter your ${providerInfo.name} API key…`}
               className="w-full border border-slate-200 rounded px-3 py-2 text-sm outline-none focus:border-brand-500 transition shadow-sm font-mono"
             />
-            <p className="mt-1 text-xs text-slate-400 italic">Stored in your browser's local storage only.</p>
+            <p className="mt-1 text-xs text-slate-400 italic">Stored on this device only; never backed up.</p>
           </div>
           )}
 

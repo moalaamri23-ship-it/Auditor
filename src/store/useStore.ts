@@ -1,11 +1,10 @@
 import { create } from 'zustand';
-import { persist } from 'zustand/middleware';
 import type {
   AppState, AuditProject, AuditRun, AuditType, AuditPeriod,
   ParsedFile, AIConfig, Screen, EmailTemplate,
 } from '../types';
 import { EMPTY_FILTERS } from '../types';
-import { STORAGE_KEYS } from '../constants';
+// Saved state is loaded and written by services/storage/Persistence.ts (IndexedDB).
 import { deleteRunData } from '../services/IndexedDBService';
 
 function generateId(): string {
@@ -13,7 +12,6 @@ function generateId(): string {
 }
 
 export const useStore = create<AppState>()(
-  persist(
     (set, get) => ({
       // ── Persisted state ─────────────────────────────
       projects: [],
@@ -219,54 +217,7 @@ export const useStore = create<AppState>()(
       setActiveEmailTemplate: (id: string | null) => {
         set({ activeEmailTemplateId: id });
       },
-    }),
-    {
-      name: STORAGE_KEYS.STORE,
-      partialize: (state) => ({
-        projects: state.projects,
-        runs: state.runs,
-        activeProjectId: state.activeProjectId,
-        activeRunId: state.activeRunId,
-        aiConfig: state.aiConfig,
-        emailTemplate: state.emailTemplate,            // legacy — kept for migration
-        emailTemplates: state.emailTemplates,
-        activeEmailTemplateId: state.activeEmailTemplateId,
-      }),
-      // One-time migration: if the legacy single-template field has content
-      // but the new library is empty, seed the library with a "Migrated"
-      // entry and select it as active. Idempotent: runs only when the new
-      // library is empty AND the legacy field is set.
-      onRehydrateStorage: () => (state) => {
-        if (!state) return;
-        // Production hides AI provider settings: AI always goes through Copilot
-        // via the OXY Connection Flow URL, whatever provider was stored before.
-        if (import.meta.env.PROD && state.aiConfig) {
-          state.aiConfig = { ...state.aiConfig, provider: 'copilot' };
-        }
-        // DuckDB is in-memory and cleared on every page load — always start with false
-        // so charts fall back to chartCache and useRunAutoRestore can rebuild from IndexedDB
-        if (Array.isArray(state.runs)) {
-          state.runs = state.runs.map((r) => ({ ...r, hasDataInDB: false }));
-        }
-        const hasLegacy = typeof state.emailTemplate === 'string' && state.emailTemplate.trim().length > 0;
-        const hasNew = Array.isArray(state.emailTemplates) && state.emailTemplates.length > 0;
-        if (hasLegacy && !hasNew) {
-          const now = new Date().toISOString();
-          const id = Date.now().toString(36) + Math.random().toString(36).substring(2, 7);
-          state.emailTemplates = [{
-            id,
-            name: 'Custom (migrated)',
-            body: state.emailTemplate as string,
-            createdAt: now,
-            updatedAt: now,
-          }];
-          state.activeEmailTemplateId = id;
-        }
-        if (!Array.isArray(state.emailTemplates)) state.emailTemplates = [];
-        if (state.activeEmailTemplateId === undefined) state.activeEmailTemplateId = null;
-      },
-    }
-  )
+    })
 );
 
 // ─────────────────────────────────────────────
@@ -291,16 +242,4 @@ export function useRunsForProject(projectId: string | null): AuditRun[] {
   return runs
     .filter((r) => r.projectId === projectId)
     .sort((a, b) => a.runIndex - b.runIndex);
-}
-
-/** Returns true if the legacy v1 localStorage blob has any sessions in it. */
-export function hasArchivedV1Data(): boolean {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.LEGACY_STORE);
-    if (!raw) return false;
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed?.state?.sessions) && parsed.state.sessions.length > 0;
-  } catch {
-    return false;
-  }
 }

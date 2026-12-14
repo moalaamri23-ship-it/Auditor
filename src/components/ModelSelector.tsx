@@ -1,5 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
 import type { TieredModels } from '../services/AIService';
+import { getPref, setPref } from '../services/storage/Persistence';
+
+const readList = (key: string): string[] => {
+  const v = getPref<unknown>(key);
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+};
 
 interface ModelSelectorProps {
   value: string;
@@ -26,20 +32,16 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
   const [customInput,   setCustomInput]   = useState('');
   const [showCustom,    setShowCustom]    = useState(false);
 
-  const [favorites,   setFavorites]   = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem(`auditor_fav_${provider}`) || '[]'); } catch { return []; }
-  });
-  const [userModels,  setUserModels]  = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem(`auditor_user_models_${provider}`) || '[]'); } catch { return []; }
-  });
+  const [favorites,   setFavorites]   = useState<string[]>(() => readList(`auditor_fav_${provider}`));
+  const [userModels,  setUserModels]  = useState<string[]>(() => readList(`auditor_user_models_${provider}`));
 
   const containerRef = useRef<HTMLDivElement>(null);
   const searchRef    = useRef<HTMLInputElement>(null);
 
   // Reload per-provider data when provider changes
   useEffect(() => {
-    try { setFavorites(JSON.parse(localStorage.getItem(`auditor_fav_${provider}`) || '[]')); } catch { setFavorites([]); }
-    try { setUserModels(JSON.parse(localStorage.getItem(`auditor_user_models_${provider}`) || '[]')); } catch { setUserModels([]); }
+    setFavorites(readList(`auditor_fav_${provider}`));
+    setUserModels(readList(`auditor_user_models_${provider}`));
     setSearch('');
     setShowCustom(false);
   }, [provider]);
@@ -64,12 +66,12 @@ export const ModelSelector: React.FC<ModelSelectorProps> = ({
 
   // ── Persist helpers ──────────────────────────────────────────────────────────
   const persistFavorites = (next: string[]) => {
-    localStorage.setItem(`auditor_fav_${provider}`, JSON.stringify(next));
+    void setPref(`auditor_fav_${provider}`, next);
     setFavorites(next);
   };
 
   const persistUserModels = (next: string[]) => {
-    localStorage.setItem(`auditor_user_models_${provider}`, JSON.stringify(next));
+    void setPref(`auditor_user_models_${provider}`, next);
     setUserModels(next);
   };
 
