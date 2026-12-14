@@ -23,9 +23,9 @@ export interface ShellSettings {
 
 const SHELL_ORIGINS = new Set(['https://relshell.moalaamri23.workers.dev']);
 
-/** The deployed shell, or a shell run locally while developing it. */
+/** The deployed shell; a shell on localhost only in dev builds (a local page must never set the flow URL in production). */
 const isShellOrigin = (origin: string) =>
-    SHELL_ORIGINS.has(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+    SHELL_ORIGINS.has(origin) || (import.meta.env.DEV && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin));
 
 /**
  * Ask the shell for its settings and apply each reply. Returns the unsubscribe.
