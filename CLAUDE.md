@@ -8,6 +8,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 npm run dev      # Start dev server at http://localhost:5173
 npm run build    # TypeScript check + Vite production build
 npm run preview  # Serve the production build locally
+npm test         # Shell origin check tests (Node 23+)
 ```
 
 ## Architecture
@@ -191,7 +192,7 @@ Small values components read synchronously go through `getPref(key)` / `setPref(
 
 **Migration:** on first load with IndexedDB, old keys (`sap-auditor-v2`, `auditor_failure_catalog_active`, `auditor_fav_*`, `auditor_user_models_*`, `auditor_models_cache`) are written to IndexedDB, read back and compared, then removed. If IndexedDB fails, the app keeps running on those localStorage keys (old zustand format) and sets `sap-auditor-idb-fallback`; the next load with IndexedDB re-migrates from localStorage (the localStorage copy wins, missing objects get tombstones).
 
-**BackupBridge** (only when framed and in IndexedDB mode): accepts messages only from `window.parent` with origin `https://relshell.moalaamri23.workers.dev` or `http://localhost|127.0.0.1:*`. Sends `backupHello` on load; on `backupState` `ok`/`locked` sends every pending record (≤200 records / ~20 MB per `backupPut`); after each real change sends just the changed records. Records over 50 MB are skipped with a one-time alert. `backupAck` resolves ids through the batch map (`stored` clears `pending` only if `updatedAt` is unchanged; `rejected` is not resent unchanged). `backupRestore` merges via `Journal.applyRestore` (never overwrites a same-or-newer local record; rejects unknown stores, newer schemas, bad shapes) and patches the in-memory store, then replies `backupRestoreAck`. No timers, no polling.
+**BackupBridge** (only when framed and in IndexedDB mode): accepts messages only from `window.parent` with origin `https://relshell.moalaamri23.workers.dev`, plus `http://localhost|127.0.0.1:*` in dev builds only (`shellOrigin.ts`, tested by `npm test`). Sends `backupHello` on load; on `backupState` `ok`/`locked` sends every pending record (≤200 records / ~20 MB per `backupPut`); after each real change sends just the changed records. Records over 50 MB are skipped with a one-time alert. `backupAck` resolves ids through the batch map (`stored` clears `pending` only if `updatedAt` is unchanged; `rejected` is not resent unchanged). `backupRestore` merges via `Journal.applyRestore` (never overwrites a same-or-newer local record; rejects unknown stores, newer schemas, bad shapes) and patches the in-memory store, then replies `backupRestoreAck`. No timers, no polling.
 
 ### Project & Run Lifecycle
 

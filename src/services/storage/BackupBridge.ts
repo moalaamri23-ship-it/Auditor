@@ -10,9 +10,10 @@ import { getPending, journalStats, markStored, toBackupRecord, type BackupRecord
 import type { StoredRecord } from './AppDB';
 import { onLocalChange, restoreRecords, storageMode } from './Persistence';
 
-const SHELL_ORIGIN = 'https://relshell.moalaamri23.workers.dev';
-/** The deployed Shell, or a Shell run locally while developing it. */
-const isShell = (o: string) => o === SHELL_ORIGIN || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o);
+import { SHELL_ORIGIN, isShellOrigin } from './shellOrigin';
+
+/** The deployed Shell; a localhost Shell only in dev builds. */
+const isShell = (o: string) => isShellOrigin(o, import.meta.env.DEV);
 
 const MAX_RECORDS = 200;
 const MAX_BYTES = 20 * 1024 * 1024;

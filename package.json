@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test": "node scripts/test-shell-origin.mjs"
   },
   "dependencies": {
     "@duckdb/duckdb-wasm": "^1.29.0",
